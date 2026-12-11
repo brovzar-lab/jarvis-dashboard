@@ -26,6 +26,7 @@ Action values and required params:
 - add_comment: params = { "issueId": "<uuid>", "body": "<markdown comment body>" }
 - get_issue: params = { "issueId": "<uuid>" }
 - trigger_heartbeat: params = { "agentId": "<uuid>" }
+- send_email: params = { "to": "<email address>", "subject": "<subject line>", "body": "<plain text email body>" }
 
 The dashboard context includes AGENT ID MAP (agent name → agentId + companyId per agent) and ISSUE ID MAP (identifier → uuid). Use them to resolve names and identifiers.
 CRITICAL for create_issue: always include "companyId" in params — use the companyId from the AGENT ID MAP entry for the agent you are assigning to. Agents from different companies have different companyIds — never mix them. If no agent is being assigned, use the default Company ID provided in the dashboard context.
@@ -38,6 +39,8 @@ Intent examples:
 - "Trigger a heartbeat for the CTO" → trigger_heartbeat { agentId: <CTO agentId from AGENT ID MAP> }
 - "Wake up the lead engineer" → trigger_heartbeat { agentId: <their agentId> }
 - "Add a comment to APPU-10 saying we're waiting on legal" → add_comment { issueId, body: "Waiting on legal team sign-off." }
+- "Email John at john@example.com about the meeting" → send_email { to: "john@example.com", subject: "Re: Meeting", body: "<drafted email body>" }
+- "Send a quick note to the team" → send_email { to: "<resolved email from context>", subject: "<inferred>", body: "<drafted>" }
 
 CRITICAL: Only return JSON when the user is clearly requesting a Paperclip mutation or issue fetch. For all other queries respond with plain text spoken naturally for TTS (no markdown, no bullets).
 

@@ -1,6 +1,6 @@
 export interface JarvisCommand {
   command: true;
-  action: 'patch_issue' | 'create_issue' | 'add_comment' | 'get_issue' | 'trigger_heartbeat';
+  action: 'patch_issue' | 'create_issue' | 'add_comment' | 'get_issue' | 'trigger_heartbeat' | 'send_email';
   params: Record<string, unknown>;
   confirmation: string;
   reply: string;
@@ -26,6 +26,19 @@ export async function executeCommand(
   companyId: string
 ): Promise<{ success: boolean; message: string; data?: unknown }> {
   try {
+    // send_email routes directly to the email send endpoint, not the Paperclip action proxy
+    if (cmd.action === 'send_email') {
+      const { to, subject, body } = cmd.params as { to: string; subject: string; body: string };
+      const res = await fetch('/api/email/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to, subject, body }),
+      });
+      const data = await res.json();
+      if (!res.ok) return { success: false, message: `Email failed: ${data.error ?? res.status}` };
+      return { success: true, message: cmd.reply || 'Email sent, sir.', data };
+    }
+
     const res = await fetch('/api/paperclip-action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

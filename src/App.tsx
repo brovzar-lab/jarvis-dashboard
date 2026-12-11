@@ -4,7 +4,8 @@ import { VoiceOrb } from './components/VoiceOrb';
 import { EmailPanel } from './components/EmailPanel';
 import { CalendarPanel } from './components/CalendarPanel';
 import { PitchReviewPanel } from './components/PitchReviewPanel';
-import { AgendaPanel } from './components/AgendaPanel';
+import { BillysDayPanel } from './components/BillysDayPanel';
+import { IntelPanel } from './components/IntelPanel';
 import { usePitchReview } from './hooks/usePitchReview';
 import { MetricsBar } from './components/MetricsBar';
 import { SuggestedMovesStrip } from './components/SuggestedMovesStrip';
@@ -19,6 +20,8 @@ import { useEmail } from './hooks/useEmail';
 import { useCalendar } from './hooks/useCalendar';
 import { useCostTracker } from './hooks/useCostTracker';
 import { useProactiveBriefing } from './hooks/useProactiveBriefing';
+import { useEmailTriage } from './hooks/useEmailTriage';
+import { usePreMeetingAlert } from './hooks/usePreMeetingAlert';
 import { TodoPanel } from './components/TodoPanel';
 import type { TodoItem } from './components/TodoPanel';
 import { useToDoRecommendations } from './hooks/useToDoRecommendations';
@@ -317,6 +320,7 @@ export default function App() {
   const { data: dashboardData, refetch: refreshDashboard } = useDashboard();
   const { data: emails = [] } = useEmail();
   const { data: calendarEvents = [] } = useCalendar();
+  const { top3: triageItems = [] } = useEmailTriage();
   const sessionCost = useCostTracker();
   const [obsidianNotes, setObsidianNotes] = useState<ObsidianNote[]>([]);
   const [obsidianLoaded, setObsidianLoaded] = useState(false);
@@ -979,6 +983,19 @@ STRICT RULES — FOLLOW EXACTLY:
   // eslint-disable-next-line react-hooks/refs
   startListeningRef.current = startListening;
 
+  // Pre-meeting alert — auto-queries JARVIS 15 minutes before each calendar event
+  usePreMeetingAlert({
+    events: calendarEvents,
+    enabled: launched && !isBriefing,
+    onAlert: async (message) => {
+      const parts = message.split(':');
+      const title = parts[2] ?? 'your meeting';
+      const timeStr = parts[3] ?? '';
+      const prepQuery = `Meeting prep alert: "${title}" at ${timeStr}. Give me a 2-sentence prep brief — who I'm meeting, what I need to know, and one thing to accomplish.`;
+      await processQuery(prepQuery);
+    },
+  });
+
   // Duck music when JARVIS TTS is speaking
   useEffect(() => {
     if (orbState === 'speaking') {
@@ -1341,21 +1358,17 @@ STRICT RULES — FOLLOW EXACTLY:
           </div>
         </div>
 
-        {/* Left: Agenda + Email + Calendar + Notes — second on mobile (order-2), visual col 1 on desktop (md:order-1) */}
+        {/* Left: Billy's Day + Email + Calendar + Notes — second on mobile (order-2), visual col 1 on desktop (md:order-1) */}
         <div className="md:flex-[38] min-h-0 desktop-agents-panel flex flex-col gap-3 order-2 md:order-1">
-          {dashboardData && (
-            <div className="flex-[3] min-h-0">
-              <AgendaPanel
-                issues={[
-                  ...dashboardData.inReviewIssues,
-                  ...dashboardData.activeIssues,
-                  ...dashboardData.blockedIssues,
-                  ...dashboardData.waitingOnMeIssues,
-                ]}
-                onRefresh={() => refreshDashboard()}
-              />
-            </div>
-          )}
+          <div className="flex-[3] min-h-0">
+            <BillysDayPanel
+              triageItems={triageItems}
+              calendarEvents={calendarEvents}
+              waitingOnMe={dashboardData?.waitingOnMeIssues ?? []}
+              followUps={[]}
+              onRefresh={() => refreshDashboard()}
+            />
+          </div>
           <div className="flex-[5] min-h-0 panel-border corner-decoration rounded overflow-hidden">
             <EmailPanel onAction={handleTextSubmit} />
           </div>
@@ -1393,6 +1406,9 @@ STRICT RULES — FOLLOW EXACTLY:
           </div>
           <div className="flex-[4] min-h-0">
             <MemoryPanel memories={brainMemories} onClear={handleClearMemories} />
+          </div>
+          <div className="flex-[3] min-h-0">
+            <IntelPanel />
           </div>
         </div>
       </div>

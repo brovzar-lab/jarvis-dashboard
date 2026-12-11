@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import type { Email } from '../services/integrations';
 import { useEmail } from '../hooks/useEmail';
+import { useEmailTriage } from '../hooks/useEmailTriage';
 
 interface Props {
   onAction?: (query: string) => void;
@@ -19,13 +20,17 @@ const BTN = {
   lineHeight: 1.6,
 } as React.CSSProperties;
 
+const URGENCY_COLOR = { HIGH: '#ff4444', MED: '#ff8800', LOW: '#2a5f80' };
+
 export function EmailPanel({ onAction }: Props) {
   const { data: emails = [], isLoading: loading } = useEmail();
+  const { data: triage } = useEmailTriage();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [ignored, setIgnored] = useState<Set<string>>(new Set());
 
   const visible = emails.filter(e => !ignored.has(e.id));
   const unreadCount = visible.filter(e => e.unread).length;
+  const top3 = triage?.top3 ?? [];
 
   const handleEmailClick = (email: Email) => {
     if (!onAction) return;
@@ -53,8 +58,44 @@ export function EmailPanel({ onAction }: Props) {
         )}
       </div>
       <div className="glow-line" />
+
+      {/* AI Triage strip — top 3 emails that need action today */}
+      {top3.length > 0 && (
+        <div className="mt-2 mb-2 rounded" style={{ background: 'rgba(251,191,36,0.04)', border: '1px solid rgba(251,191,36,0.15)', padding: '7px 8px' }}>
+          <div className="tracking-widest mb-1.5 flex items-center gap-1.5" style={{ color: '#fbbf24', fontSize: '0.42rem' }}>
+            <span style={{ opacity: 0.7 }}>⚡</span>
+            <span>NEEDS YOUR ATTENTION</span>
+          </div>
+          {top3.map(item => (
+            <div
+              key={item.id}
+              className="flex items-start gap-2 py-1 cursor-pointer hover:opacity-80 transition-opacity"
+              onClick={() => onAction?.(`Summarize this email and tell me exactly what I need to do: From: ${item.from} | Subject: ${item.subject} | "${item.snippet}"`)}
+            >
+              <span style={{ color: URGENCY_COLOR[item.urgency] ?? '#ff8800', fontSize: '0.5rem', flexShrink: 0, marginTop: 1 }}>▸</span>
+              <div className="flex-1 min-w-0">
+                <div className="text-xs truncate" style={{ color: '#fbbf24', fontSize: '0.65rem', fontWeight: 500 }}>
+                  {item.action_label}
+                </div>
+                <div className="text-xs truncate" style={{ color: '#7a6020', fontSize: '0.55rem' }}>
+                  {item.from} · {item.subject}
+                </div>
+              </div>
+              {item.needs_reply && onAction && (
+                <button
+                  onClick={e => { e.stopPropagation(); onAction(`Help me draft a reply to this email. From: ${item.from} | Subject: ${item.subject} | Preview: "${item.snippet}"`); }}
+                  style={{ ...BTN, color: '#fbbf24', borderColor: 'rgba(251,191,36,0.4)', fontSize: '0.42rem', flexShrink: 0 }}
+                >
+                  REPLY
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       {onAction && !loading && visible.length > 0 && (
-        <div className="text-xs mt-1 mb-0" style={{ color: '#5098b8', fontSize: '0.55rem', letterSpacing: '0.05em' }}>
+        <div className="text-xs mb-0" style={{ color: '#5098b8', fontSize: '0.55rem', letterSpacing: '0.05em' }}>
           CLICK TO BRIEF · USE BUTTONS TO ACT
         </div>
       )}
