@@ -199,8 +199,11 @@ function loadConversation(): ConversationEntry[] {
   try {
     const saved = localStorage.getItem(CONV_STORAGE_KEY);
     if (saved) {
+      const todayStr = new Date().toLocaleDateString('sv');
       const parsed = JSON.parse(saved) as ConversationEntry[];
-      return parsed.map(e => ({ ...e, timestamp: new Date(e.timestamp) })).slice(-20);
+      return parsed
+        .map(e => ({ ...e, timestamp: new Date(e.timestamp) }))
+        .filter(e => new Date(e.timestamp).toLocaleDateString('sv') === todayStr);
     }
   } catch { /* noop */ }
   return [];
@@ -422,6 +425,27 @@ export default function App() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setBrainMemories(loadMemories());
   }, []);
+
+  // Midnight rollover — clears stale cross-day conversation state so JARVIS never briefs
+  // from yesterday's context when a tab is left open overnight.
+  useEffect(() => {
+    const trackedDate = { current: new Date().toLocaleDateString('sv') };
+    const interval = setInterval(() => {
+      const now = new Date().toLocaleDateString('sv');
+      if (now !== trackedDate.current) {
+        trackedDate.current = now;
+        setConversation([]);
+        convHistoryRef.current = [];
+        setActionItems([]);
+        try {
+          localStorage.removeItem(CONV_STORAGE_KEY);
+          localStorage.removeItem(ITEMS_STORAGE_KEY);
+        } catch { /* noop */ }
+      }
+    }, 60_000);
+    return () => clearInterval(interval);
+  }, []);
+
   const [, setNewIssueIds] = useState<Set<string>>(new Set());
   const prevIssueIdsRef = useRef<Set<string>>(new Set());
 
