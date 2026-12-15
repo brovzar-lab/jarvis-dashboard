@@ -3,19 +3,15 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { VoiceOrb } from './components/VoiceOrb';
 import { EmailPanel } from './components/EmailPanel';
 import { CalendarPanel } from './components/CalendarPanel';
-import { PitchReviewPanel } from './components/PitchReviewPanel';
+import { ObsidianPanel } from './components/ObsidianPanel';
 import { BillysDayPanel } from './components/BillysDayPanel';
 import { IntelPanel } from './components/IntelPanel';
-import { usePitchReview } from './hooks/usePitchReview';
-import { MetricsBar } from './components/MetricsBar';
-import { SuggestedMovesStrip } from './components/SuggestedMovesStrip';
 import { TextInput } from './components/TextInput';
 import { CommandConfirmation } from './components/CommandConfirmation';
 import { MicStatusIndicator } from './components/MicStatusIndicator';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition';
 import { useWakeWord } from './hooks/useWakeWord';
 import { useNotificationPolling } from './hooks/useNotificationPolling';
-import { useDashboard } from './hooks/useDashboard';
 import { useEmail } from './hooks/useEmail';
 import { useCalendar } from './hooks/useCalendar';
 import { useCostTracker } from './hooks/useCostTracker';
@@ -29,7 +25,6 @@ import type { TodoRecommendation } from './hooks/useToDoRecommendations';
 import { askJarvis } from './services/jarvis-ai';
 import { askJarvisStreaming } from './services/jarvis-stream';
 import { addClaudeUsage } from './services/cost-tracker';
-import { buildJarvisContext, getCompanyId } from './services/paperclip';
 import { fetchObsidian, searchEmails, searchObsidian } from './services/integrations';
 import type { ObsidianNote } from './services/integrations';
 import { speak, stopSpeaking, unlockAudio, setVoiceParams, getVoiceParams } from './services/tts';
@@ -44,8 +39,6 @@ import {
 import { MemoryPanel } from './components/MemoryPanel';
 import type { Memory } from './types/memory';
 import type { OrbState, ConversationEntry, ActionItem, ContextCard, ContextCardKind } from './types';
-
-const COMPANY_ID = getCompanyId();
 
 const JARVIS_GREETINGS = [
   "Welcome back, sir. The world has been holding its breath waiting for you.",
@@ -90,15 +83,6 @@ function pickGreeting(): string {
     return JARVIS_GREETINGS[0];
   }
 }
-
-const PITCH_TRIGGERS = [
-  'pitch me the new projects',
-  "pitch me what's in the gate",
-  'pitch me whats in the gate',
-  'run the development gate',
-  "what's pending review",
-  'whats pending review',
-];
 
 const CONV_STORAGE_KEY = 'jarvis_conversation_history';
 const ITEMS_STORAGE_KEY = 'jarvis_action_items';
@@ -317,7 +301,6 @@ export default function App() {
     localStorage.setItem(ITEMS_STORAGE_KEY, JSON.stringify(actionItems));
   }, [actionItems]);
 
-  const { data: dashboardData, refetch: refreshDashboard } = useDashboard();
   const { data: emails = [] } = useEmail();
   const { data: calendarEvents = [] } = useCalendar();
   const { top3: triageItems = [] } = useEmailTriage();
@@ -450,33 +433,6 @@ export default function App() {
     return () => clearInterval(interval);
   }, []);
 
-  const [, setNewIssueIds] = useState<Set<string>>(new Set());
-  const prevIssueIdsRef = useRef<Set<string>>(new Set());
-
-  // Detect newly appeared issues on each data refresh and update lastUpdated
-  useEffect(() => {
-    if (!dashboardData) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLastUpdated(new Date());
-    const allCurrent = [
-      ...dashboardData.inReviewIssues,
-      ...dashboardData.blockedIssues,
-      ...dashboardData.waitingOnMeIssues,
-    ];
-    const currentIds = new Set(allCurrent.map(i => i.id));
-    if (prevIssueIdsRef.current.size > 0) {
-      const newIds = new Set<string>();
-      for (const id of currentIds) {
-        if (!prevIssueIdsRef.current.has(id)) newIds.add(id);
-      }
-      if (newIds.size > 0) {
-        setNewIssueIds(newIds);
-        setTimeout(() => setNewIssueIds(new Set()), 1500);
-      }
-    }
-    prevIssueIdsRef.current = currentIds;
-  }, [dashboardData]);
-
   // Keep pendingCommandRef in sync for stale-closure-safe callbacks
   useEffect(() => { pendingCommandRef.current = pendingCommand; }, [pendingCommand]);
 
@@ -519,20 +475,6 @@ export default function App() {
     ].slice(0, 20));
   };
 
-  const {
-    session: pitchSession,
-    sessionRef: pitchSessionRef,
-    startPitchReview,
-    handleVerdict: handlePitchVerdict,
-    abortSession: abortPitchSession,
-    pitchCurrent,
-    speakMoreDetail: speakPitchDetail,
-  } = usePitchReview({
-    setOrbState,
-    onReadyForVerdict: () => startListeningRef.current(),
-    addEntry,
-  });
-
   const handleDismissItem = useCallback((id: string) => {
     setActionItems(prev => prev.filter(a => a.id !== id));
   }, []);
@@ -548,8 +490,7 @@ export default function App() {
 
   // Unified opening — hype compliment + briefing in one streaming call, once per calendar day
   // Gate on obsidianLoaded so vault notes are included before briefing context is built
-  const { isBriefing, skipBriefing } = useProactiveBriefing(dashboardData, conversation.length > 0, micReady && obsidianLoaded, async () => {
-    if (!dashboardData) return;
+  const { isBriefing, skipBriefing } = useProactiveBriefing(null, conversation.length > 0, micReady && obsidianLoaded, async () => {
 
     briefingAbortRef.current = false;
     // Duck music immediately — don't wait for first TTS sentence to arrive
@@ -558,8 +499,6 @@ export default function App() {
     const correctionsContext = savedCorrections.trim()
       ? `\nUSER CORRECTIONS / GROUND TRUTH — treat as definitive facts:\n${savedCorrections.trim()}`
       : '';
-
-    const baseContext = buildJarvisContext(dashboardData, COMPANY_ID, obsidianNotes);
 
     const emailContext = emails.length > 0
       ? `\nGMAIL INBOX (${emails.filter((e: { unread: boolean }) => e.unread).length} unread):\n` +
@@ -579,9 +518,8 @@ export default function App() {
     markRecalled(recalledBrief);
     const brainContext = formatForPrompt(recalledBrief);
 
-    const briefContext = baseContext + emailContext + calendarContext + correctionsContext + (brainContext ? '\n\n' + brainContext : '');
+    const briefContext = emailContext + calendarContext + correctionsContext + (brainContext ? '\n\n' + brainContext : '');
 
-    const pitchCount = (dashboardData.lemaPitches ?? []).length;
     const openingGreeting = pickGreeting();
     const briefQuery = `Start with this exact greeting, word for word: "${openingGreeting}" — then go DIRECTLY into a thorough, complete executive briefing with no additional greeting.
 
@@ -595,10 +533,7 @@ Cover ALL of the following in order:
 
 4. BRAIN: Scan the Obsidian vault notes. Surface any time-sensitive items, open loops, or things Billy flagged as needing follow-up. Be specific about what needs action.
 
-5. PITCHES: End with exactly this, adjusted for the real count: "There are ${pitchCount} pitches in the development gate I'd like to walk you through when you have time."
-
 STRICT RULES — FOLLOW EXACTLY:
-- Do NOT mention agents, Paperclip agent names, agent status, blocked counts, issue queues, or any AI team activity. Billy sees all that on screen.
 - Use the NOW / NEXT / ORBIT structure from the briefing format guidelines.
 - Speak naturally as JARVIS. No markdown, no bullets — flowing spoken sentences.
 - This is the full morning brief: override the 150-word limit and be thorough. Target 280-350 words.
@@ -708,7 +643,7 @@ STRICT RULES — FOLLOW EXACTLY:
     setConfirmCountdown(0);
     setIsExecuting(true);
     setOrbState('thinking');
-    const result = await executeCommand(cmd, COMPANY_ID);
+    const result = await executeCommand(cmd, '');
     setIsExecuting(false);
     const reply = result.success ? result.message : `Command failed, sir. ${result.message}`;
     convHistoryRef.current.push({ role: 'assistant', content: reply });
@@ -720,13 +655,7 @@ STRICT RULES — FOLLOW EXACTLY:
   }, []);
 
   const processQuery = useCallback(async (userText: string) => {
-    if (!userText.trim()) {
-      // Empty recognition result — restart listening if waiting for a pitch verdict
-      if (pitchSessionRef.current.active && pitchSessionRef.current.status === 'awaiting_verdict') {
-        startListeningRef.current();
-      }
-      return;
-    }
+    if (!userText.trim()) return;
     if (isProcessingRef.current) return;
     updateActivity();
 
@@ -737,51 +666,6 @@ STRICT RULES — FOLLOW EXACTLY:
       const isCancellation = ['cancel', 'no', 'nope', 'abort', 'stop', 'never mind', 'nevermind', 'forget it'].some(w => lower === w || lower.startsWith(w + ' '));
       if (isAffirmative) { handleExecute(); return; }
       if (isCancellation) { handleCancel(); return; }
-    }
-
-    // Pitch session: intercept all queries when a session is active
-    const pitchState = pitchSessionRef.current;
-    if (pitchState.active) {
-      const lower = userText.trim().toLowerCase();
-      if (['stop', 'end session', 'stop review', 'end review'].some(w => lower.includes(w))) {
-        abortPitchSession();
-        return;
-      }
-      if (pitchState.status === 'awaiting_verdict') {
-        addEntry('user', userText);
-        convHistoryRef.current.push({ role: 'user', content: userText });
-        if (['develop', 'green light', 'greenlight', 'yes'].some(w => lower.includes(w))) {
-          handlePitchVerdict('develop');
-        } else if (['resolve', 'resolved', 'archive', 'save it'].some(w => lower.includes(w))) {
-          handlePitchVerdict('resolve');
-        } else if (lower.includes('kill') || lower.includes('pass') || lower === 'no' || lower.startsWith('no ') || lower.includes('next')) {
-          handlePitchVerdict('kill');
-        } else if (['repeat', 'say that again'].some(w => lower.includes(w))) {
-          pitchCurrent();
-        } else if (lower.includes('more detail')) {
-          speakPitchDetail();
-        } else {
-          const reminder = 'Say develop, resolve, or kill to decide this pitch, sir.';
-          addEntry('jarvis', reminder);
-          setOrbState('speaking');
-          speak(reminder).then(() => { setOrbState('idle'); startListeningRef.current(); });
-        }
-        return;
-      }
-      // During pitching/executing/fetching — block all other queries
-      return;
-    }
-
-    // Pitch trigger phrase detection
-    {
-      const normalized = userText.trim().toLowerCase();
-      if (PITCH_TRIGGERS.some(t => normalized.includes(t))) {
-        briefingAbortRef.current = true; // stop any in-flight briefing TTS chain
-        addEntry('user', userText);
-        convHistoryRef.current.push({ role: 'user', content: userText });
-        startPitchReview(dashboardData?.lemaPitches ?? []);
-        return;
-      }
     }
 
     isProcessingRef.current = true;
@@ -823,10 +707,6 @@ STRICT RULES — FOLLOW EXACTLY:
       }
       return;
     }
-
-    const baseContext = dashboardData
-      ? buildJarvisContext(dashboardData, COMPANY_ID, obsidianNotes)
-      : 'Dashboard data unavailable — operating in limited mode.';
 
     const emailContext = emails.length > 0
       ? `\nGMAIL — LAST 21 DAYS (${emails.length} messages, ${emails.filter((e: { unread: boolean }) => e.unread).length} unread):\n` +
@@ -870,7 +750,7 @@ STRICT RULES — FOLLOW EXACTLY:
     markRecalled(recalledMemories);
     const brainCtx = formatForPrompt(recalledMemories);
 
-    const context = baseContext + emailContext + calendarContext + relevantEmailContext + relevantObsidianContext + correctionsCtx + (brainCtx ? '\n\n' + brainCtx : '');
+    const context = emailContext + calendarContext + relevantEmailContext + relevantObsidianContext + correctionsCtx + (brainCtx ? '\n\n' + brainCtx : '');
 
     const jarvisEntryId = String(++entryCounter);
     let ttsChain = Promise.resolve();
@@ -975,11 +855,11 @@ STRICT RULES — FOLLOW EXACTLY:
       isProcessingRef.current = false;
       if (!commandDetected) setOrbState('idle');
     }
-  }, [dashboardData, obsidianNotes, memoryContext, brainMemories, handleExecute, handleCancel, pitchSessionRef, startPitchReview, handlePitchVerdict, abortPitchSession, pitchCurrent, speakPitchDetail]);
+  }, [obsidianNotes, memoryContext, brainMemories, handleExecute, handleCancel]);
 
   const { isListening, isSupported, startListening } = useSpeechRecognition(processQuery);
 
-  // Keep startListeningRef in sync so usePitchReview can call startListening after TTS
+  // Keep startListeningRef in sync for voice recognition callbacks
   // eslint-disable-next-line react-hooks/refs
   startListeningRef.current = startListening;
 
@@ -1039,7 +919,7 @@ STRICT RULES — FOLLOW EXACTLY:
   );
 
   useNotificationPolling(
-    dashboardData,
+    null,
     async (message) => {
       if (orbState !== 'idle') return;
       addEntry('jarvis', message);
@@ -1122,7 +1002,7 @@ STRICT RULES — FOLLOW EXACTLY:
             V2.0
           </span>
           <div className="text-xs text-jarvis-dim tracking-widest hidden md:block">
-            EXECUTIVE AI SYSTEM · PAPERCLIP INTELLIGENCE PLATFORM
+            EXECUTIVE AI SYSTEM · PERSONAL COMMAND CENTER
           </div>
         </div>
         <div className="flex items-center gap-3 md:gap-4 text-xs">
@@ -1249,16 +1129,6 @@ STRICT RULES — FOLLOW EXACTLY:
         </div>
       </div>
 
-      {/* Metrics bar */}
-      {dashboardData && (
-        <MetricsBar
-          data={dashboardData}
-          lastUpdated={lastUpdated}
-          sessionCost={sessionCost}
-          visualAlerts={visualAlerts}
-          onDismissAlerts={() => setVisualAlerts([])}
-        />
-      )}
 
       {/* Main layout — 3-col flex row on desktop, stacked on mobile */}
       <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-3 p-3 md:p-4 overflow-y-auto md:overflow-hidden">
@@ -1312,26 +1182,6 @@ STRICT RULES — FOLLOW EXACTLY:
               )}
             </div>
 
-            {/* Stats row */}
-            {dashboardData && (
-              <div className="flex gap-2 px-4 pb-3 flex-shrink-0">
-                {[
-                  { label: 'AGENTS',  value: `${dashboardData.agents.length}` },
-                  { label: 'REVIEW',  value: `${dashboardData.inReviewIssues.length}` },
-                  { label: 'BLOCKED', value: `${dashboardData.blockedIssues.length}` },
-                  { label: 'QUEUE',   value: `${dashboardData.waitingOnMeIssues.length}` },
-                ].map(stat => (
-                  <div
-                    key={stat.label}
-                    className="flex-1 text-center py-1 px-1"
-                    style={{ border: '1px dashed rgba(0,212,255,0.15)', borderRadius: 2 }}
-                  >
-                    <div className="text-xs font-bold" style={{ color: '#00d4ff', fontSize: '0.75rem' }}>{stat.value}</div>
-                    <div className="text-xs tracking-widest" style={{ color: '#5098b8', fontSize: '0.45rem' }}>{stat.label}</div>
-                  </div>
-                ))}
-              </div>
-            )}
 
             {/* Briefing — action items + quick actions, between orb and input */}
             <div className="flex-1 min-h-0 overflow-hidden" style={{ borderTop: '1px solid rgba(0,212,255,0.06)' }}>
@@ -1364,9 +1214,9 @@ STRICT RULES — FOLLOW EXACTLY:
             <BillysDayPanel
               triageItems={triageItems}
               calendarEvents={calendarEvents}
-              waitingOnMe={dashboardData?.waitingOnMeIssues ?? []}
+              waitingOnMe={[]}
               followUps={[]}
-              onRefresh={() => refreshDashboard()}
+              onRefresh={() => {}}
             />
           </div>
           <div className="flex-[5] min-h-0 panel-border corner-decoration rounded overflow-hidden">
@@ -1386,49 +1236,30 @@ STRICT RULES — FOLLOW EXACTLY:
           </div>
         </div>
 
-        {/* Right: Pitches + Output + Brain — visual col 3 on desktop */}
+        {/* Right: Obsidian + Intel + Output + Brain — visual col 3 on desktop */}
         <div className="md:flex-[36] min-h-0 flex flex-col gap-3 desktop-side-panel order-3">
+          <div className="flex-[5] min-h-0">
+            <ObsidianPanel onAction={handleTextSubmit} />
+          </div>
           <div className="flex-[4] min-h-0">
-            {dashboardData ? (
-              <PitchReviewPanel
-                session={pitchSession}
-                pendingPitches={(dashboardData.lemaPitches ?? []).filter(p => p.status === 'in_review')}
-                onStartReview={() => startPitchReview(dashboardData.lemaPitches ?? [])}
-                onVerdict={handlePitchVerdict}
-                onAbort={abortPitchSession}
-              />
-            ) : (
-              <LoadingSkeleton label="LEMA VIRTUAL STUDIOS · DEVELOPMENT GATE" />
-            )}
+            <IntelPanel />
           </div>
           <div className="flex-[4] min-h-0">
             <OutputPad content={outputPadContent} onClear={() => setOutputPadContent('')} />
           </div>
-          <div className="flex-[4] min-h-0">
-            <MemoryPanel memories={brainMemories} onClear={handleClearMemories} />
-          </div>
           <div className="flex-[3] min-h-0">
-            <IntelPanel />
+            <MemoryPanel memories={brainMemories} onClear={handleClearMemories} />
           </div>
         </div>
       </div>
 
-      {/* Suggested next moves strip */}
-      {dashboardData && (
-        <SuggestedMovesStrip
-          blocked={dashboardData.blockedIssues}
-          review={dashboardData.inReviewIssues}
-          waiting={dashboardData.waitingOnMeIssues}
-          onAction={handleTextSubmit}
-        />
-      )}
 
       {/* Footer */}
       <div
         className="flex items-center justify-center px-4 md:px-6 py-2 text-xs text-jarvis-dim animate-flicker"
         style={{ borderTop: '1px solid rgba(0,212,255,0.05)' }}
       >
-        PAPERCLIP INTELLIGENCE PLATFORM · EXECUTIVE DASHBOARD v2.0
+        J.A.R.V.I.S · EXECUTIVE AI SYSTEM v2.0
         {import.meta.env.VITE_BUILD_TIME && (
           <span className="ml-3 opacity-40">
             · BUILD {new Date(import.meta.env.VITE_BUILD_TIME).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).toUpperCase()}
@@ -1469,7 +1300,7 @@ function LaunchScreen({ onLaunch }: { onLaunch: () => void }) {
           J.A.R.V.I.S
         </motion.div>
         <div className="tracking-widest text-center" style={{ color: '#1a4060', fontSize: 'clamp(0.55rem, 1.5vw, 0.7rem)', letterSpacing: '0.3em' }}>
-          EXECUTIVE AI SYSTEM · PAPERCLIP INTELLIGENCE PLATFORM
+          EXECUTIVE AI SYSTEM · PERSONAL COMMAND CENTER
         </div>
         <div className="flex items-center gap-3">
           <div style={{ height: 1, width: 60, background: 'rgba(0,212,255,0.15)' }} />
