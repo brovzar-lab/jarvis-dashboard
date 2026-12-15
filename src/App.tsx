@@ -1134,7 +1134,7 @@ STRICT RULES — FOLLOW EXACTLY:
       <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-3 p-3 md:p-4 overflow-y-auto md:overflow-hidden">
 
         {/* Center: Orb — first on mobile (order-first), visual col 2 on desktop (md:order-2) */}
-        <div className="md:flex-[26] min-h-0 flex flex-col order-first md:order-2">
+        <div className="md:flex-[24] min-h-0 flex flex-col order-first md:order-2">
           <div className="flex-1 panel-border corner-decoration rounded flex flex-col relative overflow-hidden">
             {/* Grid + radial glow background */}
             <div
@@ -1208,8 +1208,18 @@ STRICT RULES — FOLLOW EXACTLY:
           </div>
         </div>
 
-        {/* Left: Billy's Day + Email + Calendar + Notes — second on mobile (order-2), visual col 1 on desktop (md:order-1) */}
-        <div className="md:flex-[38] min-h-0 desktop-agents-panel flex flex-col gap-3 order-2 md:order-1">
+        {/* Left: Email — full triage surface */}
+        <div className="md:flex-[42] min-h-0 desktop-agents-panel flex flex-col gap-3 order-2 md:order-1">
+          <div className="flex-1 min-h-0 panel-border corner-decoration rounded overflow-hidden">
+            <EmailPanel onAction={handleTextSubmit} />
+          </div>
+        </div>
+
+        {/* Right: Calendar + Billy's Day + Intel + Todo + Obsidian + Output + Brain */}
+        <div className="md:flex-[34] min-h-0 flex flex-col gap-3 desktop-side-panel order-3 overflow-y-auto">
+          <div className="flex-[3] min-h-0 panel-border corner-decoration rounded overflow-hidden">
+            <CalendarPanel onAction={handleTextSubmit} />
+          </div>
           <div className="flex-[3] min-h-0">
             <BillysDayPanel
               triageItems={triageItems}
@@ -1219,13 +1229,10 @@ STRICT RULES — FOLLOW EXACTLY:
               onRefresh={() => {}}
             />
           </div>
-          <div className="flex-[5] min-h-0 panel-border corner-decoration rounded overflow-hidden">
-            <EmailPanel onAction={handleTextSubmit} />
+          <div className="flex-[3] min-h-0">
+            <IntelPanel />
           </div>
-          <div className="flex-[4] min-h-0 panel-border corner-decoration rounded overflow-hidden">
-            <CalendarPanel onAction={handleTextSubmit} />
-          </div>
-          <div className="flex-[4] min-h-0 panel-border corner-decoration rounded overflow-hidden">
+          <div className="flex-[2] min-h-0 panel-border corner-decoration rounded overflow-hidden">
             <TodoPanel
               todos={todos}
               onAdd={handleAddTodo}
@@ -1234,20 +1241,13 @@ STRICT RULES — FOLLOW EXACTLY:
               onClearDone={handleClearDoneTodos}
             />
           </div>
-        </div>
-
-        {/* Right: Obsidian + Intel + Output + Brain — visual col 3 on desktop */}
-        <div className="md:flex-[36] min-h-0 flex flex-col gap-3 desktop-side-panel order-3">
-          <div className="flex-[5] min-h-0">
+          <div className="flex-[4] min-h-0">
             <ObsidianPanel onAction={handleTextSubmit} />
           </div>
-          <div className="flex-[4] min-h-0">
-            <IntelPanel />
-          </div>
-          <div className="flex-[4] min-h-0">
+          <div className="flex-[3] min-h-0">
             <OutputPad content={outputPadContent} onClear={() => setOutputPadContent('')} />
           </div>
-          <div className="flex-[3] min-h-0">
+          <div className="flex-[2] min-h-0">
             <MemoryPanel memories={brainMemories} onClear={handleClearMemories} />
           </div>
         </div>
